@@ -1,4 +1,4 @@
-import { browser, storage, useEffect } from "#imports";
+import { browser, storage, useEffect, useRef } from "#imports";
 import { RequestType, Status } from "@/utils/constants";
 import { inquiryElements, scaleLarge } from "@/utils/dom";
 import type { DownloadRequest, WxtResponse } from "@/utils/typings";
@@ -10,6 +10,7 @@ const enum FormNames {
   RightClickSelect = "RightClickSelect",
   ShowAllBlacklists = "ShowAllBlacklists",
   ShowTools = "ShowTools",
+  MarkedID = "MarkedID",
 }
 
 const ClickOptions = {
@@ -25,6 +26,7 @@ const defaultSettings = {
   [FormNames.RightClickSelect]: ClickOptions.Default as ClickOptions,
   [FormNames.ShowAllBlacklists]: false,
   [FormNames.ShowTools]: false,
+  [FormNames.MarkedID]: "",
 };
 
 const yandereSettings = storage.defineItem("local:yandereSettings", {
@@ -59,6 +61,7 @@ function App() {
     success: number;
     failedList: string[];
   }>({ status: Status.Init, success: 0, failedList: [] });
+  const isDownloading = useRef(false);
 
   useEffect(() => {
     init();
@@ -74,8 +77,11 @@ function App() {
     $els.each((i, el) => {
       const $el = $(el);
       const $img = $el.find("img.preview");
+      const id = $el.attr("id");
       $el.css({
         position: "relative",
+        "background-color":
+          values[FormNames.MarkedID] === id ? "yellow" : "initial",
       });
       const $status = $("<div></div>")
         .addClass("wxt-status")
@@ -83,9 +89,7 @@ function App() {
         .appendTo($el);
       async function copyId() {
         $status.text("⏳");
-        await navigator.clipboard.writeText(
-          ($el.attr("id") ?? "").replaceAll("p", ""),
-        );
+        await navigator.clipboard.writeText((id ?? "").replaceAll("p", ""));
         $status.text("✅");
       }
       let initialStyle: JQuery.PlainObject<string> | undefined = undefined;
@@ -108,11 +112,18 @@ function App() {
         }
         if (eventType === ClickOptions.Download) {
           $status.text("⏳");
+          while (isDownloading.current) {
+            await new Promise<void>((resolve) =>
+              setTimeout(() => resolve(), 3000),
+            );
+          }
+          isDownloading.current = true;
           if ((await downloadPost($el)).status === Status.Done) {
             $status.text("✅");
           } else {
             $status.text("❌");
           }
+          isDownloading.current = false;
         }
         if (eventType === ClickOptions.Zoom) {
           if (initialStyle) {
@@ -142,22 +153,41 @@ function App() {
       }
       $el.off("mouseenter").off("mouseleave");
       if (values[FormNames.ShowTools]) {
+        const css = {
+          display: "none",
+          position: "absolute",
+          bottom: 0,
+        };
         const $copyId = $("<div>📋</div>")
           .addClass("wxt-tool")
           .css({
-            display: "none",
-            position: "absolute",
-            bottom: 0,
+            ...css,
             left: 0,
           })
           .on("click", copyId)
           .appendTo($el);
+        const $mark = $("<div>📌</div>")
+          .addClass("wxt-tool")
+          .css({
+            ...css,
+            left: 16,
+          })
+          .on("click", async () => {
+            await yandereSettings.setValue({
+              ...values,
+              [FormNames.MarkedID]: id ?? "",
+            });
+            init();
+          })
+          .appendTo($el);
         $el
           .on("mouseenter", () => {
             $copyId.css({ display: "block" });
+            $mark.css({ display: "block" });
           })
           .on("mouseleave", () => {
             $copyId.css({ display: "none" });
+            $mark.css({ display: "none" });
           });
       }
     });

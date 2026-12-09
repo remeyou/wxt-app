@@ -1,5 +1,7 @@
+import { storage } from "#imports";
 import { Status } from "@/utils/constants";
 import { saveAs } from "file-saver";
+import { $ } from "jquery";
 import { useEffect, useState } from "react";
 import "./App.css";
 
@@ -10,24 +12,59 @@ type TorrentList = {
   status: Status;
 }[];
 
+const nyaasiSettings = storage.defineItem("local:nyaasiSettings", {
+  fallback: { markedID: "" },
+});
+
 function App() {
   const [hover, setHover] = useState(false);
   const [list, setList] = useState<TorrentList>([]);
   const [copy, setCopy] = useState(false);
 
-  useEffect(() => {
+  const init = async () => {
+    $(".wxt-tool").remove();
     const result: TorrentList = [];
-    document.querySelectorAll("tr[class]").forEach((el) => {
+    const values = await nyaasiSettings.getValue();
+    $("tr[class]").each((i, el) => {
+      const $el = $(el);
+      const $title = $el.find("a[href*='view']");
+      const href = $title.attr("href");
+      const $parent = $title.parent();
+      const initial = $parent.next().css("background-color");
+      $parent.css(
+        "background-color",
+        href === values.markedID ? "lightyellow" : initial,
+      );
+      const $mark = $("<span>📌</span>")
+        .addClass("wxt-tool")
+        .css("display", "none")
+        .off("click")
+        .on("click", async () => {
+          await nyaasiSettings.setValue({ ...values, markedID: href ?? "" });
+          init();
+        })
+        .appendTo($parent);
+      $el
+        .off("mouseenter")
+        .off("mouseleave")
+        .on("mouseenter", () => {
+          $mark.css("display", "inline");
+        })
+        .on("mouseleave", () => {
+          $mark.css("display", "none");
+        });
       result.push({
-        title: el.querySelector("a[href*='view']")?.textContent ?? "",
-        torrentLink:
-          el.querySelector("a[href$='torrent']")?.getAttribute("href") ?? "",
-        magnetLink:
-          el.querySelector("a[href^='magnet']")?.getAttribute("href") ?? "",
+        title: $title.text() ?? "",
+        torrentLink: $el.find("a[href$='torrent']").attr("href") ?? "",
+        magnetLink: $el.find("a[href^='magnet']").attr("href") ?? "",
         status: Status.Init,
       });
     });
     setList(result);
+  };
+
+  useEffect(() => {
+    init();
   }, []);
 
   const torrents = list.filter(({ torrentLink }) => torrentLink);
